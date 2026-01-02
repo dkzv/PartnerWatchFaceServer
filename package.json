@@ -1,0 +1,13 @@
+{
+  "name": "partner-versus-test-server",
+  "version": "1.0.0",
+  "description": "Local test server for Partner-Versus Watch Face development",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "start:https": "node server.js --https"
+  },
+  "dependencies": {
+    "express": "^4.18.2"
+  }
+}
