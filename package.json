@@ -3,6 +3,23 @@
   "version": "1.0.0",
   "description": "Local test server for Partner-Versus Watch Face development",
   "main": "server.js",
+  "author": "dkzv",
+  "license": "MIT",
+  "keywords": [
+    "garmin",
+    "connect-iq",
+    "sync",
+    "api",
+    "development-server"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dkzv/PartnerWatchFaceServer.git"
+  },
+  "bugs": {
+    "url": "https://github.com/dkzv/PartnerWatchFaceServer/issues"
+  },
+  "homepage": "https://github.com/dkzv/PartnerWatchFaceServer#readme",
   "scripts": {
     "start": "node server.js",
     "start:https": "node server.js --https"

@@ -1,6 +1,8 @@
 # Partner-Versus Test Server
 
-Local HTTPS development server implementing the Partner-Versus Sync API.
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+
+Local development server implementing the Partner-Versus Sync API for Garmin Connect IQ watch faces.
 
 ## Quick Start
 
@@ -61,3 +63,19 @@ curl -k https://localhost:3000/api/debug/keys
 - Uses self-signed certificate (Connect IQ simulator accepts these)
 - No authentication required (data is end-to-end encrypted by the watch)
 - Maximum payload size: 8KB
+
+## Production Deployment
+
+This is a **sample/development server** intended for local testing only.
+
+For production deployment, you will need to:
+
+- **Use a database** - This server stores data in memory, which is lost on restart. A production server should use a persistent database (e.g., PostgreSQL, MongoDB, Redis)
+- **Add proper SSL certificates** - Use certificates from a trusted CA (e.g., Let's Encrypt)
+- **Implement rate limiting** - Protect against abuse
+- **Add monitoring and logging** - For operational visibility
+- **Consider authentication** - If additional security is needed beyond the end-to-end encryption
+
+## License
+
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.

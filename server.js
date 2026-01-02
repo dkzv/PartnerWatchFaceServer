@@ -17,7 +17,6 @@ const http = require('http');
 const https = require('https');
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -42,196 +41,6 @@ if (USE_HTTPS) {
 
 // In-memory storage: { "groupId:deviceId": EncryptedPayload }
 const storage = new Map();
-
-// ========================================
-// Virtual Partner Configuration
-// ========================================
-const VIRTUAL_PARTNER = {
-  GROUP_ID: 'TEST',
-  DEVICE_ID: 'virtualpartner',
-  PASSWORD: 'virtual1'
-};
-
-// ========================================
-// Crypto Utilities (matching watch CryptoHelper.mc)
-// ========================================
-
-/**
- * Derive a 16-byte AES key from password and device ID using SHA-256
- * Key = SHA256(password + deviceId)[0:16]
- */
-function deriveKey(password, deviceId) {
-  const combined = password + deviceId;
-  const hash = crypto.createHash('sha256').update(combined, 'utf8').digest();
-  return hash.slice(0, 16); // First 16 bytes for AES-128
-}
-
-/**
- * Encrypt data using AES-128-CBC with PKCS7 padding
- * Returns { iv: base64, data: base64, ts: number, v: 1 }
- */
-function encryptPayload(plaintext, password, deviceId) {
-  const key = deriveKey(password, deviceId);
-  const iv = crypto.randomBytes(16);
-
-  const cipher = crypto.createCipheriv('aes-128-cbc', key, iv);
-  cipher.setAutoPadding(true); // PKCS7 padding
-
-  let encrypted = cipher.update(plaintext, 'utf8');
-  encrypted = Buffer.concat([encrypted, cipher.final()]);
-
-  return {
-    iv: iv.toString('base64'),
-    data: encrypted.toString('base64'),
-    ts: Math.floor(Date.now() / 1000),
-    v: 1
-  };
-}
-
-// ========================================
-// Virtual Partner Logic (ported from VirtualPartner.mc)
-// ========================================
-
-const VirtualPartner = {
-  // Baseline values (moderate recreational athlete)
-  BASELINE: {
-    STEPS: 8000,
-    FLOORS: 8,
-    INTENSITY: 25,      // daily intensity minutes
-    CALORIES: 2200,
-    DISTANCE: 6.0,      // km
-    CLIMB: 35,          // meters
-    AMW: 150,           // weekly active minutes
-    WEIGHT: 72.0,       // kg
-    VO2C: 40,           // VO2 max cycling
-    VO2R: 42,           // VO2 max running
-    A7: 4               // 7-day activities
-  },
-
-  VARIATION_FACTOR: 0.15,
-  DAY_START_HOUR: 6,
-  DAY_END_HOUR: 23,
-
-  /**
-   * Get date-based seed for deterministic randomness (YYMMDD format)
-   */
-  getDateSeed() {
-    const now = new Date();
-    const year = now.getFullYear() % 100;
-    const month = now.getMonth() + 1;
-    const day = now.getDate();
-    return year * 10000 + month * 100 + day;
-  },
-
-  /**
-   * Get daily progress factor (0.0 at 6:00 → 1.0 at 23:00)
-   */
-  getDailyProgressFactor() {
-    const now = new Date();
-    const currentHour = now.getHours() + now.getMinutes() / 60.0;
-
-    if (currentHour < this.DAY_START_HOUR) {
-      return 0.05;
-    }
-    if (currentHour >= this.DAY_END_HOUR) {
-      return 1.0;
-    }
-
-    const totalHours = this.DAY_END_HOUR - this.DAY_START_HOUR;
-    return (currentHour - this.DAY_START_HOUR) / totalHours;
-  },
-
-  /**
-   * Get weekly progress factor (accumulates Monday → Sunday)
-   */
-  getWeeklyProgressFactor() {
-    const now = new Date();
-    const dayOfWeek = now.getDay(); // 0=Sunday, 1=Monday, ... 6=Saturday
-
-    // Convert to Monday-based (0=Monday, 1=Tuesday, ... 6=Sunday)
-    const mondayBased = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
-
-    const dailyProgress = this.getDailyProgressFactor();
-    return (mondayBased + dailyProgress) / 7.0;
-  },
-
-  /**
-   * Get a variation factor in range [-1, 1) based on metric index
-   */
-  getVariationFactor(metricIndex) {
-    const seed = this.getDateSeed();
-
-    // Simple pseudo-random: combine seed with metric index
-    let combined = (seed * 31 + metricIndex * 127) % 1000;
-
-    // Add more mixing based on day components
-    const dayOfYear = seed % 10000; // MMDD portion
-    combined = (combined + dayOfYear * (metricIndex + 1)) % 1000;
-
-    // Convert to float in range [-0.5, 0.5)
-    const normalized = combined / 1000.0 - 0.5;
-
-    // Scale to [-1, 1)
-    return normalized * 2.0;
-  },
-
-  /**
-   * Apply variation to a baseline value
-   */
-  applyVariation(baseline, metricIndex) {
-    const variationFactor = this.getVariationFactor(metricIndex);
-    const variation = baseline * variationFactor * this.VARIATION_FACTOR;
-    return baseline + variation;
-  },
-
-  /**
-   * Apply daily progression to a metric
-   */
-  applyDailyProgress(baseline, metricIndex) {
-    const targetValue = this.applyVariation(baseline, metricIndex);
-    const progress = this.getDailyProgressFactor();
-    return targetValue * progress;
-  },
-
-  /**
-   * Apply weekly progression to a metric
-   */
-  applyWeeklyProgress(baseline, metricIndex) {
-    const targetValue = this.applyVariation(baseline, metricIndex);
-    const progress = this.getWeeklyProgressFactor();
-    return targetValue * progress;
-  },
-
-  /**
-   * Generate virtual partner data JSON (compact format)
-   */
-  generateData() {
-    return {
-      s: Math.round(this.applyDailyProgress(this.BASELINE.STEPS, 0)),      // steps
-      f: Math.round(this.applyDailyProgress(this.BASELINE.FLOORS, 1)),     // floors
-      i: Math.round(this.applyDailyProgress(this.BASELINE.INTENSITY, 2)),  // intensity
-      c: Math.round(this.applyDailyProgress(this.BASELINE.CALORIES, 3)),   // calories
-      d: parseFloat(this.applyDailyProgress(this.BASELINE.DISTANCE, 4).toFixed(2)), // distance
-      m: Math.round(this.applyDailyProgress(this.BASELINE.CLIMB, 5)),      // climb
-      am: Math.round(this.applyWeeklyProgress(this.BASELINE.AMW, 6)),      // active minutes week
-      w: parseFloat(this.applyVariation(this.BASELINE.WEIGHT, 7).toFixed(1)), // weight (static)
-      vc: Math.round(this.applyVariation(this.BASELINE.VO2C, 8)),          // VO2 cycling (static)
-      vr: Math.round(this.applyVariation(this.BASELINE.VO2R, 9)),          // VO2 running (static)
-      a7: Math.round(this.applyVariation(this.BASELINE.A7, 10)),           // activities 7d (static)
-      t: Math.floor(Date.now() / 1000)                                      // timestamp
-    };
-  },
-
-  /**
-   * Generate encrypted payload for virtual partner
-   */
-  generateEncryptedPayload() {
-    const data = this.generateData();
-    const jsonString = JSON.stringify(data);
-    console.log(`  -> Virtual partner data: ${jsonString}`);
-    return encryptPayload(jsonString, VIRTUAL_PARTNER.PASSWORD, VIRTUAL_PARTNER.DEVICE_ID);
-  }
-};
 
 // Middleware
 app.use(express.json({ limit: '8kb' }));
@@ -376,13 +185,6 @@ app.get('/api/group/:groupId/device/:deviceId', (req, res) => {
     });
   }
 
-  // Handle virtual partner request
-  if (groupId === VIRTUAL_PARTNER.GROUP_ID && deviceId === VIRTUAL_PARTNER.DEVICE_ID) {
-    console.log(`  -> Generating virtual partner data`);
-    const payload = VirtualPartner.generateEncryptedPayload();
-    return res.json(payload);
-  }
-
   const key = `${groupId}:${deviceId}`;
   const payload = storage.get(key);
 
@@ -503,23 +305,10 @@ server.listen(PORT, '0.0.0.0', () => {
     DELETE /api/group/{groupId}/device/{deviceId} - Delete data
     GET  /api/debug/keys                          - List stored keys
 
-  Virtual Partner:
-    Group ID: TEST
-    Device ID: virtualpartner
-    Password: virtual1
-
-    Watch settings for virtual partner:
-      group_id: TEST
-      partner_id: virtualpartner
-      partner_password: virtual1
-
   Example test commands:
 
     # Health check
     curl ${curlFlag}${protocol}://localhost:${PORT}/api/health
-
-    # Get virtual partner data (encrypted)
-    curl ${curlFlag}${protocol}://localhost:${PORT}/api/group/TEST/device/virtualpartner
 
     # Upload test data
     curl ${curlFlag}-X PUT ${protocol}://localhost:${PORT}/api/group/test-group/device/device1 \\
